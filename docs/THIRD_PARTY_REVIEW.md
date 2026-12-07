@@ -36,6 +36,8 @@ The build produces **FLATPAK-PREVIEW-SOURCES.tar**, containing the exact LibreOf
 
 cargo-audit 0.23.0 against the RustSec database on 2026-11-23 found RUSTSEC-2026-0592 in `url` 2.5.8. Alpha.6 updates the lock to the patched `url` 2.5.9; the refreshed audit must report no known vulnerable locked crates before publication. The unsuppressed report retains informational unmaintained notices for `chrono` 0.4.45 (RUSTSEC-2026-0543) and `ttf-parser` 0.25.1 (RUSTSEC-2026-0192). These maintenance notices remain follow-up work, not vulnerabilities silently ignored by the audit. The release workflow audits again and attaches its exact report; vulnerability failures prevent publication. This is not a full application or native-runtime security audit.
 
+Alpha.7 updates the locked `serde_json` to 1.0.157 for [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html) and [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html).
+
 References: https://rustsec.org/advisories/RUSTSEC-2026-0592.html, https://rustsec.org/advisories/RUSTSEC-2026-0543.html, https://rustsec.org/advisories/RUSTSEC-2026-0192.html
 
 

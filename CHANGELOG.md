@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.7 — 2026-12-07
 
 - Add standalone Mount and a confirmed Format action to volume context menus. Format eligible unmounted removable volumes as ext4, exFAT, or FAT (VFAT), with an optional volume label and a choice of quick formatting or a full zero-fill. Review the device and options in a final erase confirmation. Show the formatting stage and UDisks2 progress in the sidebar, including an estimated time remaining for the overwrite stage when available. Track formatting again after reopening, offer cancellation when supported, request cancellation and wait when the window closes, and list removable partitions without a filesystem.
 
 - Refresh visible folders every five seconds through the background reader, including both split panes and recursive-search results. Preserve selection, scroll position, filtering and layout; defer updates during gestures, dialogs and file operations, discard stale reads after navigation and back off repeated errors. Add Refresh (F5) to regular folders' background context menu and retain nested search selections during manual refresh.
+
+- Update `serde_json` to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
 
 ## 0.1.0-alpha.6 — 2026-11-23
 

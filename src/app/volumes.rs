@@ -110,7 +110,7 @@ impl Sidebar {
                             if self.error.as_ref() != Some(&error) {
                                 notice = Some(crate::i18n::message(
                                     "Não foi possível listar as unidades: {}",
-                                    &[error.clone()],
+                                    std::slice::from_ref(&error),
                                 ));
                             }
                             self.error = Some(error);
