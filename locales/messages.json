@@ -2870,5 +2870,173 @@
   "Versões e downloads": {
     "en": "Releases and downloads",
     "pt": "Versões e downloads"
+  },
+  "Montar": {
+    "en": "Mount",
+    "pt": "Montar"
+  },
+  "Formatar…": {
+    "en": "Format…",
+    "pt": "Formatar…"
+  },
+  "Formatar": {
+    "en": "Format",
+    "pt": "Formatar"
+  },
+  "Formatar volume?": {
+    "en": "Format volume?",
+    "pt": "Formatar volume?"
+  },
+  "A formatação apagará todos os arquivos deste volume.": {
+    "en": "Formatting will erase all files on this volume.",
+    "pt": "A formatação apagará todos os arquivos deste volume."
+  },
+  "Escolha o sistema de arquivos": {
+    "en": "Choose a filesystem",
+    "pt": "Escolha o sistema de arquivos"
+  },
+  "Desmonte o volume antes de formatar.": {
+    "en": "Unmount the volume before formatting.",
+    "pt": "Desmonte o volume antes de formatar."
+  },
+  "Volume montado: {}": {
+    "en": "Volume mounted: {0}",
+    "pt": "Volume montado: {0}"
+  },
+  "Volume formatado: {}": {
+    "en": "Volume formatted: {0}",
+    "pt": "Volume formatado: {0}"
+  },
+  "Este volume não pode ser formatado. Verifique se está desmontado e se a unidade é removível.": {
+    "en": "This volume cannot be formatted. Check that it is unmounted and the drive is removable.",
+    "pt": "Este volume não pode ser formatado. Verifique se está desmontado e se a unidade é removível."
+  },
+  "O sistema não pode formatar em {}. Utilitário necessário: {}": {
+    "en": "The system cannot format as {0}. Required utility: {1}",
+    "pt": "O sistema não pode formatar em {0}. Utilitário necessário: {1}"
+  },
+  "Novo rótulo (opcional)": {
+    "en": "New label (optional)",
+    "pt": "Novo rótulo (opcional)"
+  },
+  "Use um rótulo sem caracteres de controle e que não comece com hífen.": {
+    "en": "Use a label without control characters or a leading hyphen.",
+    "pt": "Use um rótulo sem caracteres de controle e que não comece com hífen."
+  },
+  "O rótulo contém caracteres que este sistema de arquivos não aceita.": {
+    "en": "The label contains characters this filesystem does not accept.",
+    "pt": "O rótulo contém caracteres que este sistema de arquivos não aceita."
+  },
+  "O rótulo ext4 pode ter até 16 bytes.": {
+    "en": "An ext4 label can be up to 16 bytes long.",
+    "pt": "O rótulo ext4 pode ter até 16 bytes."
+  },
+  "O rótulo exFAT pode ter até 11 unidades UTF-16.": {
+    "en": "An exFAT label can be up to 11 UTF-16 code units long.",
+    "pt": "O rótulo exFAT pode ter até 11 unidades UTF-16."
+  },
+  "O rótulo FAT (VFAT) pode ter até 11 bytes.": {
+    "en": "A FAT (VFAT) label can be up to 11 bytes long.",
+    "pt": "O rótulo FAT (VFAT) pode ter até 11 bytes."
+  },
+  "Rápida (recomendada)": {
+    "en": "Quick (recommended)",
+    "pt": "Rápida (recomendada)"
+  },
+  "Completa": {
+    "en": "Full",
+    "pt": "Completa"
+  },
+  "Cria o novo sistema de arquivos sem sobrescrever todo o volume.": {
+    "en": "Creates the new filesystem without overwriting the whole volume.",
+    "pt": "Cria o novo sistema de arquivos sem sobrescrever todo o volume."
+  },
+  "Sobrescreve todo o volume com zeros antes de formatar. Pode levar horas. Mantenha a unidade conectada.": {
+    "en": "Overwrites the whole volume with zeros before formatting. This can take hours. Keep the drive connected.",
+    "pt": "Sobrescreve todo o volume com zeros antes de formatar. Pode levar horas. Mantenha a unidade conectada."
+  },
+  "Confirma apagar todos os dados deste volume?": {
+    "en": "Erase all data on this volume?",
+    "pt": "Confirma apagar todos os dados deste volume?"
+  },
+  "Apagar e formatar": {
+    "en": "Erase and format",
+    "pt": "Apagar e formatar"
+  },
+  "Formatação rápida": {
+    "en": "Quick format",
+    "pt": "Formatação rápida"
+  },
+  "Formatação completa": {
+    "en": "Full format",
+    "pt": "Formatação completa"
+  },
+  "Novo rótulo: {}": {
+    "en": "New label: {0}",
+    "pt": "Novo rótulo: {0}"
+  },
+  "Formatando: {}": {
+    "en": "Formatting: {0}",
+    "pt": "Formatando: {0}"
+  },
+  "Aguardando progresso do sistema…": {
+    "en": "Waiting for progress from the system…",
+    "pt": "Aguardando progresso do sistema…"
+  },
+  "Sobrescrevendo o volume com zeros…": {
+    "en": "Overwriting the volume with zeros…",
+    "pt": "Sobrescrevendo o volume com zeros…"
+  },
+  "Criando o sistema de arquivos…": {
+    "en": "Creating the filesystem…",
+    "pt": "Criando o sistema de arquivos…"
+  },
+  "Menos de 1 min para concluir a sobrescrita.": {
+    "en": "Less than 1 min left to overwrite.",
+    "pt": "Menos de 1 min para concluir a sobrescrita."
+  },
+  "Sobrescrita restante: cerca de {} min": {
+    "en": "About {0} min left to overwrite",
+    "pt": "Sobrescrita restante: cerca de {0} min"
+  },
+  "Sobrescrita restante: cerca de {} h {} min": {
+    "en": "About {0} h {1} min left to overwrite",
+    "pt": "Sobrescrita restante: cerca de {0} h {1} min"
+  },
+  "{} · Sem sistema de arquivos": {
+    "en": "{0} · No filesystem",
+    "pt": "{0} · Sem sistema de arquivos"
+  },
+  "A etapa atual da formatação não pode ser cancelada.": {
+    "en": "The current formatting stage cannot be canceled.",
+    "pt": "A etapa atual da formatação não pode ser cancelada."
+  },
+  "Este volume está sendo formatado.": {
+    "en": "This volume is being formatted.",
+    "pt": "Este volume está sendo formatado."
+  },
+  "Não há sistema de arquivos para montar.": {
+    "en": "There is no filesystem to mount.",
+    "pt": "Não há sistema de arquivos para montar."
+  },
+  "Esta unidade contém um volume em formatação.": {
+    "en": "This drive contains a volume being formatted.",
+    "pt": "Esta unidade contém um volume em formatação."
+  },
+  "Não foi possível cancelar a formatação: {}": {
+    "en": "Could not cancel formatting: {0}",
+    "pt": "Não foi possível cancelar a formatação: {0}"
+  },
+  "Formatação cancelada. Dados já sobrescritos não são restaurados.": {
+    "en": "Formatting canceled. Data already overwritten is not restored.",
+    "pt": "Formatação cancelada. Dados já sobrescritos não são restaurados."
+  },
+  "Cancelando a formatação…": {
+    "en": "Canceling formatting…",
+    "pt": "Cancelando a formatação…"
+  },
+  "Cancelar formatação": {
+    "en": "Cancel formatting",
+    "pt": "Cancelar formatação"
   }
 }

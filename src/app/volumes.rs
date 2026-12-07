@@ -1,5 +1,7 @@
 use super::*;
-use crate::volumes::{Action, Outcome, Volume};
+use crate::volumes::{
+    Action, FormatFilesystem, FormatJob, FormatMode, FormatProgress, Outcome, Volume,
+};
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -13,6 +15,11 @@ pub(super) struct Sidebar {
     pub error: Option<String>,
     pub loaded: bool,
     pub busy: bool,
+    formatting: Option<(String, String)>,
+    cancelling: std::collections::HashSet<(String, u64)>,
+    cancel_error: Option<String>,
+    closing: bool,
+    close_cancel_failures: std::collections::HashSet<(String, u64)>,
     needs_sync: bool,
     revision: u64,
     pub change_serial: u64,
@@ -28,6 +35,11 @@ impl Default for Sidebar {
             error: None,
             loaded: false,
             busy: false,
+            formatting: None,
+            cancelling: Default::default(),
+            cancel_error: None,
+            closing: false,
+            close_cancel_failures: Default::default(),
             needs_sync: false,
             revision: 0,
             change_serial: 0,
@@ -53,7 +65,7 @@ impl Sidebar {
         }
     }
     fn refresh(&mut self, ctx: &egui::Context) -> Option<String> {
-        let mut notice = None;
+        let mut notice = self.cancel_error.take();
         if let Some((revision, receiver)) = &self.pending {
             let result = match receiver.try_recv() {
                 Ok(r) => Some(r),
@@ -79,14 +91,27 @@ impl Sidebar {
                                 .cloned()
                                 .collect();
                             self.removed(removed);
+                            self.cancelling.retain(|(id, started)| {
+                                volumes.iter().any(|v| {
+                                    v.format_job
+                                        .as_ref()
+                                        .is_some_and(|job| job.id == *id && job.started == *started)
+                                })
+                            });
+                            let formatting = self.formatting.is_some()
+                                || volumes.iter().any(|v| v.format_job.is_some());
                             self.volumes = volumes;
                             ctx.request_repaint();
                             self.error = None;
-                            self.next = Instant::now() + Duration::from_secs(5);
+                            self.next = Instant::now()
+                                + Duration::from_secs(if formatting { 1 } else { 5 });
                         }
                         Err(error) => {
                             if self.error.as_ref() != Some(&error) {
-                                notice = Some(error.clone());
+                                notice = Some(crate::i18n::message(
+                                    "Não foi possível listar as unidades: {}",
+                                    &[error.clone()],
+                                ));
                             }
                             self.error = Some(error);
                             self.next = Instant::now() + Duration::from_secs(30);
@@ -95,10 +120,13 @@ impl Sidebar {
                 }
             }
         }
-        if !self.enabled {
+        if !self.enabled && !self.closing {
             return notice;
         }
-        if !self.busy && self.pending.is_none() && Instant::now() >= self.next {
+        if (!self.busy || self.formatting.is_some() || self.closing)
+            && self.pending.is_none()
+            && Instant::now() >= self.next
+        {
             let (sender, receiver) = mpsc::channel();
             let ctx = ctx.clone();
             let locale = crate::i18n::current();
@@ -117,6 +145,14 @@ impl Sidebar {
         notice
     }
 }
+pub(super) struct FormatPrompt {
+    volume: Volume,
+    filesystem: Option<FormatFilesystem>,
+    label: String,
+    mode: FormatMode,
+    confirming: bool,
+}
+
 pub(super) struct Pending {
     pub volume: Volume,
     pub result: Receiver<Result<Outcome, String>>,
@@ -139,15 +175,96 @@ impl Explorer {
             .unwrap_or_else(|e| e.into_inner())
             .refresh(ctx);
         if let Some(error) = error {
-            self.report_error(crate::i18n::message(
-                "Não foi possível listar as unidades: {}",
-                &[error],
-            ));
+            self.report_error(error);
         }
     }
+    pub(super) fn begin_format_close(&self) {
+        if crate::sandbox::active() {
+            return;
+        }
+        let mut cache = self
+            .volume_sidebar
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        cache.closing = true;
+        cache.close_cancel_failures.clear();
+        cache.needs_sync = true;
+        cache.invalidate();
+    }
+
+    pub(super) fn format_close_ready(&mut self, ctx: &egui::Context) -> bool {
+        if crate::sandbox::active() {
+            return true;
+        }
+        self.refresh_volumes(ctx);
+        let jobs = {
+            let cache = self
+                .volume_sidebar
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if cache.needs_sync {
+                return false;
+            }
+            let jobs = cache
+                .volumes
+                .iter()
+                .filter_map(|v| v.format_job.clone())
+                .collect::<Vec<_>>();
+            if cache.formatting.is_none() && jobs.is_empty() {
+                return true;
+            }
+            jobs.into_iter()
+                .filter(|job| {
+                    job.cancelable
+                        && !cache
+                            .close_cancel_failures
+                            .contains(&(job.id.clone(), job.started))
+                })
+                .collect::<Vec<_>>()
+        };
+        for job in jobs {
+            self.request_format_cancel(&job, ctx);
+        }
+        false
+    }
+
     pub(super) fn request_volume(&mut self, volume: &Volume, action: Action, ctx: &egui::Context) {
         self.start_volume(volume, action, ctx, crate::volumes::execute);
     }
+
+    fn request_format_cancel(&mut self, job: &FormatJob, ctx: &egui::Context) {
+        let cache = self.volume_sidebar.clone();
+        let key = (job.id.clone(), job.started);
+        if !cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancelling
+            .insert(key.clone())
+        {
+            return;
+        }
+        let ctx = ctx.clone();
+        let job = job.clone();
+        let locale = crate::i18n::current();
+        thread::spawn(move || {
+            crate::i18n::set_locale(locale);
+            let result = crate::volumes::cancel_format(&job);
+            let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Err(error) = result {
+                cache.cancelling.remove(&key);
+                if cache.closing {
+                    cache.close_cancel_failures.insert(key);
+                }
+                cache.cancel_error = Some(crate::i18n::message(
+                    "Não foi possível cancelar a formatação: {}",
+                    &[error],
+                ));
+            }
+            cache.invalidate();
+            ctx.request_repaint();
+        });
+    }
+
     fn start_volume(
         &mut self,
         volume: &Volume,
@@ -163,10 +280,13 @@ impl Explorer {
                 .volume_sidebar
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            if sidebar.busy {
+            if sidebar.busy || sidebar.closing {
                 return;
             }
             sidebar.busy = true;
+            if matches!(action, Action::Format { .. }) {
+                sidebar.formatting = Some((volume.id.clone(), volume.name.clone()));
+            }
             sidebar.needs_sync = true;
             sidebar.invalidate();
         }
@@ -181,6 +301,9 @@ impl Explorer {
             {
                 let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
                 cache.busy = false;
+                if cache.formatting.take().is_some() && cache.closing {
+                    cache.needs_sync = true;
+                }
                 if let Ok(outcome) = &outcome {
                     cache.removed(outcome.removed().to_vec());
                 }
@@ -232,6 +355,14 @@ impl Explorer {
         match result {
             Ok(Outcome::Opened(path)) => self.navigate(path, Navigation::Visit),
             Ok(Outcome::Cancelled) => {}
+            Ok(Outcome::FormatCancelled) => {
+                self.post_notice(
+                    crate::i18n::tr(
+                        "Formatação cancelada. Dados já sobrescritos não são restaurados.",
+                    )
+                    .to_owned(),
+                );
+            }
             Ok(outcome) => {
                 if pending
                     .volume
@@ -245,10 +376,11 @@ impl Explorer {
                 self.post_typed_notice(
                     toast::NoticeKind::Success,
                     crate::i18n::message(
-                        if matches!(outcome, Outcome::Ejected(_)) {
-                            "Unidade ejetada: {}"
-                        } else {
-                            "Volume desmontado: {}"
+                        match outcome {
+                            Outcome::Ejected(_) => "Unidade ejetada: {}",
+                            Outcome::Mounted => "Volume montado: {}",
+                            Outcome::Formatted => "Volume formatado: {}",
+                            _ => "Volume desmontado: {}",
                         },
                         &[pending.volume.name],
                     ),
@@ -260,6 +392,184 @@ impl Explorer {
             )),
         }
     }
+    pub(super) fn volume_format_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut prompt) = self.volume_format_prompt.take() else {
+            return;
+        };
+        let mut confirm = false;
+        let mut cancel = false;
+        let modal_id = egui::Id::new(("volume_format", prompt.confirming));
+        let modal = egui::Modal::new(modal_id).show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 80.0).clamp(280.0, 480.0));
+            ui.heading(crate::i18n::tr(if prompt.confirming {
+                "Confirma apagar todos os dados deste volume?"
+            } else {
+                "Formatar volume?"
+            }));
+            ui.label(format!(
+                "{} · {} · {}",
+                prompt.volume.name,
+                prompt.volume.device.display(),
+                crate::filesystem::format_size(prompt.volume.size),
+            ));
+            if prompt.confirming {
+                let mode = crate::i18n::tr(match prompt.mode {
+                    FormatMode::Quick => "Formatação rápida",
+                    FormatMode::Full => "Formatação completa",
+                });
+                if let Some(filesystem) = prompt.filesystem {
+                    ui.label(format!("{mode} · {}", filesystem.label()));
+                }
+                if !prompt.label.trim().is_empty() {
+                    ui.label(crate::i18n::message(
+                        "Novo rótulo: {}",
+                        &[prompt.label.trim().to_owned()],
+                    ));
+                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    cancel = ui.button(crate::i18n::tr("Cancelar")).clicked();
+                    let button = egui::Button::new(
+                        RichText::new(crate::i18n::tr("Apagar e formatar")).color(Color32::WHITE),
+                    )
+                    .fill(Color32::from_rgb(182, 45, 45));
+                    confirm = ui.add_enabled(!self.loading, button).clicked();
+                });
+                return;
+            }
+
+            egui::ComboBox::from_id_salt("volume_format_filesystem")
+                .selected_text(prompt.filesystem.map_or_else(
+                    || crate::i18n::tr("Escolha o sistema de arquivos"),
+                    FormatFilesystem::label,
+                ))
+                .show_ui(ui, |ui| {
+                    for filesystem in FormatFilesystem::ALL {
+                        ui.selectable_value(
+                            &mut prompt.filesystem,
+                            Some(filesystem),
+                            filesystem.label(),
+                        );
+                    }
+                });
+            let caption = ui.label(crate::i18n::tr("Novo rótulo (opcional)"));
+            ui.text_edit_singleline(&mut prompt.label)
+                .labelled_by(caption.id);
+            let label_error = prompt
+                .filesystem
+                .and_then(|fs| fs.label_error(&prompt.label));
+            if let Some(error) = label_error {
+                ui.colored_label(ui.visuals().error_fg_color, crate::i18n::tr(error));
+            }
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut prompt.mode, FormatMode::Quick, crate::i18n::tr("Rápida (recomendada)"));
+                ui.radio_value(&mut prompt.mode, FormatMode::Full, crate::i18n::tr("Completa"));
+            });
+            ui.label(crate::i18n::tr(match prompt.mode {
+                FormatMode::Quick => "Cria o novo sistema de arquivos sem sobrescrever todo o volume.",
+                FormatMode::Full => "Sobrescreve todo o volume com zeros antes de formatar. Pode levar horas. Mantenha a unidade conectada.",
+            }));
+            ui.separator();
+            ui.horizontal(|ui| {
+                cancel = ui.button(crate::i18n::tr("Cancelar")).clicked();
+                let button = egui::Button::new(crate::i18n::tr("Formatar"));
+                confirm = ui
+                    .add_enabled(
+                        prompt.filesystem.is_some() && label_error.is_none() && !self.loading,
+                        button,
+                    )
+                    .clicked();
+            });
+        });
+        if confirm
+            && prompt.confirming
+            && let Some(filesystem) = prompt.filesystem
+        {
+            self.request_volume(
+                &prompt.volume,
+                Action::Format {
+                    filesystem,
+                    label: prompt.label,
+                    mode: prompt.mode,
+                },
+                ctx,
+            );
+        } else if !cancel && !modal.should_close() {
+            prompt.confirming |= confirm;
+            self.volume_format_prompt = Some(prompt);
+            if confirm {
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    fn format_progress_ui(&mut self, ui: &mut egui::Ui, name: &str, job: Option<&FormatJob>) {
+        use crate::i18n::{message, tr};
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(message("Formatando: {}", &[name.to_owned()]));
+            if let Some(job) = job {
+                let pending = self
+                    .volume_sidebar
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .cancelling
+                    .contains(&(job.id.clone(), job.started));
+                let tooltip = if pending {
+                    "Cancelando a formatação…"
+                } else if job.cancelable {
+                    "Cancelar formatação"
+                } else {
+                    "A etapa atual da formatação não pode ser cancelada."
+                };
+                let button = ui
+                    .add_enabled(job.cancelable && !pending, egui::Button::new("×").small())
+                    .on_hover_text(tr(tooltip))
+                    .on_disabled_hover_text(tr(tooltip));
+                if button.clicked() {
+                    self.request_format_cancel(job, ui.ctx());
+                }
+                if pending {
+                    ui.weak(tr(tooltip));
+                }
+            }
+        });
+        let progress = job.map_or(FormatProgress::Waiting, |job| job.progress);
+        let (phase, fraction, remaining) = match progress {
+            FormatProgress::Waiting => ("Aguardando progresso do sistema…", None, None),
+            FormatProgress::Erasing {
+                fraction,
+                remaining,
+            } => ("Sobrescrevendo o volume com zeros…", fraction, remaining),
+            FormatProgress::Creating(fraction) => {
+                ("Criando o sistema de arquivos…", fraction, None)
+            }
+        };
+        if let Some(fraction) = fraction {
+            ui.weak(tr(phase));
+            ui.add(egui::ProgressBar::new(fraction).show_percentage());
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.spinner();
+                ui.weak(tr(phase));
+            });
+        }
+        if let Some(remaining) = remaining {
+            let minutes = remaining.as_secs() / 60;
+            let text = match minutes {
+                0 => tr("Menos de 1 min para concluir a sobrescrita.").to_owned(),
+                1..=59 => message(
+                    "Sobrescrita restante: cerca de {} min",
+                    &[minutes.to_string()],
+                ),
+                _ => message(
+                    "Sobrescrita restante: cerca de {} h {} min",
+                    &[(minutes / 60).to_string(), (minutes % 60).to_string()],
+                ),
+            };
+            ui.weak(text);
+        }
+    }
+
     pub(super) fn volumes_section(
         &mut self,
         ui: &mut egui::Ui,
@@ -267,12 +577,12 @@ impl Explorer {
         active: Option<sidebar::Location>,
     ) {
         use sidebar::Location;
-        let busy = {
+        let (busy, formatting) = {
             let cache = self
                 .volume_sidebar
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            cache.busy || cache.needs_sync
+            (cache.busy || cache.needs_sync, cache.formatting.clone())
         };
         ui.horizontal(|ui| {
             ui.label(
@@ -281,7 +591,7 @@ impl Explorer {
                     .weak()
                     .strong(),
             );
-            if busy {
+            if busy && formatting.is_none() {
                 ui.add(egui::Spinner::new().size(14.0))
                     .on_hover_text(crate::i18n::tr("Aguardando operação da unidade…"));
             }
@@ -294,6 +604,22 @@ impl Explorer {
             return;
         }
         let volumes = self.volume_entries();
+        if let Some((id, name)) = formatting.as_ref()
+            && !volumes
+                .iter()
+                .any(|v| v.id == *id && v.format_job.is_some())
+        {
+            self.format_progress_ui(ui, name, None);
+            ui.add_space(6.0);
+        }
+        for volume in &volumes {
+            if let Some(job) = &volume.format_job {
+                ui.push_id(&job.id, |ui| {
+                    self.format_progress_ui(ui, &volume.name, Some(job))
+                });
+                ui.add_space(6.0);
+            }
+        }
         let (loaded, busy, error) = {
             let cache = self
                 .volume_sidebar
@@ -328,6 +654,7 @@ impl Explorer {
             let Some(volume) = volumes.get(index) else {
                 continue;
             };
+            let busy = busy || volume.format_job.is_some();
             ui.push_id((&volume.id, "volume"), |ui| {
                 let selected = active == Some(entry.id);
                 let (rect, response) =
@@ -410,7 +737,7 @@ impl Explorer {
                         .collect::<Vec<_>>()
                         .join("\n")
                 ));
-                if response.clicked() && !busy {
+                if response.clicked() && !busy && volume.has_filesystem {
                     self.request_volume(volume, Action::Open, ui.ctx());
                 }
                 if !busy
@@ -420,26 +747,43 @@ impl Explorer {
                     self.register_drop_target(ui, response.rect, path.to_owned());
                 }
                 response.context_menu(|ui| {
-                    if self
-                        .menu_item(
-                            ui,
-                            if volume.mount().is_some() {
-                                Icon::Open
-                            } else {
-                                Icon::MountVolume
-                            },
-                            if volume.mount().is_some() {
-                                crate::i18n::tr("Abrir")
-                            } else {
-                                crate::i18n::tr("Montar e abrir")
-                            },
-                            "",
-                            !busy && !self.loading,
-                            false,
-                        )
-                        .clicked()
+                    if volume.has_filesystem
+                        && self
+                            .menu_item(
+                                ui,
+                                if volume.mount().is_some() {
+                                    Icon::Open
+                                } else {
+                                    Icon::MountVolume
+                                },
+                                if volume.mount().is_some() {
+                                    crate::i18n::tr("Abrir")
+                                } else {
+                                    crate::i18n::tr("Montar e abrir")
+                                },
+                                "",
+                                !busy && !self.loading,
+                                false,
+                            )
+                            .clicked()
                     {
                         self.request_volume(volume, Action::Open, ui.ctx());
+                        ui.close();
+                    }
+                    if volume.has_filesystem
+                        && volume.mount().is_none()
+                        && self
+                            .menu_item(
+                                ui,
+                                Icon::MountVolume,
+                                crate::i18n::tr("Montar"),
+                                "",
+                                !busy && !self.loading,
+                                false,
+                            )
+                            .clicked()
+                    {
+                        self.request_volume(volume, Action::Mount, ui.ctx());
                         ui.close();
                     }
                     if volume.mount().is_some()
@@ -471,6 +815,32 @@ impl Explorer {
                     {
                         self.request_volume(volume, Action::Eject, ui.ctx());
                         ui.close();
+                    }
+                    if volume.removable && !volume.optical {
+                        ui.separator();
+                        let item = self.menu_item(
+                            ui,
+                            Icon::Drive,
+                            crate::i18n::tr("Formatar…"),
+                            "",
+                            !busy && !self.loading && error.is_none() && volume.can_format(),
+                            false,
+                        );
+                        if volume.mount().is_some() {
+                            item.clone().on_disabled_hover_text(crate::i18n::tr(
+                                "Desmonte o volume antes de formatar.",
+                            ));
+                        }
+                        if item.clicked() {
+                            self.volume_format_prompt = Some(FormatPrompt {
+                                volume: volume.clone(),
+                                filesystem: None,
+                                label: String::new(),
+                                mode: FormatMode::Quick,
+                                confirming: false,
+                            });
+                            ui.close();
+                        }
                     }
                 });
             });

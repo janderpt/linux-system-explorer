@@ -27,6 +27,7 @@ mod image_actions;
 mod local_shares;
 mod network;
 mod open_with;
+mod periodic_refresh;
 mod preview;
 mod properties;
 mod rename;
@@ -54,9 +55,11 @@ struct ReadRequest {
     path: PathBuf,
     navigation: Navigation,
     locale: crate::i18n::Locale,
+    automatic: Option<u64>,
 }
 
 enum Event {
+    AutomaticallyListed(u64, std::io::Result<Listing>),
     Listed(std::io::Result<Listing>, Navigation),
     ApplicationsListed(
         std::io::Result<Vec<crate::applications::menu::Launcher>>,
@@ -105,6 +108,7 @@ pub struct Explorer {
     local_share_sidebar: local_shares::sidebar_cache::SharedSidebar,
     volume_sidebar: volumes::Shared,
     volume_operation: Option<volumes::Pending>,
+    volume_format_prompt: Option<volumes::FormatPrompt>,
     volume_seen: u64,
     sidebar_scroll: sidebar::ScrollState,
     dnd: drag_drop::DragDrop,
@@ -143,6 +147,7 @@ pub struct Explorer {
     reveal_hidden: bool,
     navigation_page: usize,
     loading: bool,
+    auto_refresh: periodic_refresh::State,
     error: Option<String>,
     skipped: usize,
     requests: Sender<ReadRequest>,
@@ -235,10 +240,11 @@ impl Explorer {
                 } else {
                     filesystem::read_directory(&request.path)
                 };
-                if sender
-                    .send(Event::Listed(result, request.navigation))
-                    .is_err()
-                {
+                let event = match request.automatic {
+                    Some(generation) => Event::AutomaticallyListed(generation, result),
+                    None => Event::Listed(result, request.navigation),
+                };
+                if sender.send(event).is_err() {
                     break;
                 }
                 context.request_repaint();
@@ -276,6 +282,7 @@ impl Explorer {
             local_share_sidebar: Default::default(),
             volume_sidebar: Default::default(),
             volume_operation: None,
+            volume_format_prompt: None,
             volume_seen: 0,
             sidebar_scroll: Default::default(),
             dnd: drag_drop::DragDrop::default(),
@@ -314,6 +321,7 @@ impl Explorer {
             reveal_hidden: false,
             navigation_page: 1,
             loading: false,
+            auto_refresh: Default::default(),
             error: None,
             skipped: 0,
             requests,
@@ -352,11 +360,12 @@ impl Explorer {
     }
 
     fn navigate(&mut self, path: PathBuf, navigation: Navigation) {
-        self.pointer_selection = None;
-        self.thumbnails.cancel_pending();
         if self.loading {
             return;
         }
+        self.auto_refresh.invalidate();
+        self.pointer_selection = None;
+        self.thumbnails.cancel_pending();
         self.type_ahead = Default::default();
         self.filter_navigation = None;
         self.recursive_search.cancel();
@@ -373,6 +382,7 @@ impl Explorer {
                 path,
                 navigation,
                 locale: crate::i18n::current(),
+                automatic: None,
             })
             .is_ok()
         {
@@ -414,6 +424,9 @@ impl Explorer {
         }
         while let Ok(event) = self.events.try_recv() {
             match event {
+                Event::AutomaticallyListed(generation, result) => {
+                    self.auto_refresh.receive(generation, result);
+                }
                 Event::Listed(result, navigation) => {
                     self.loading = false;
                     self.loading_path = None;
@@ -493,6 +506,26 @@ impl Explorer {
     }
 
     fn accept_listing(&mut self, listing: Listing, navigation: Navigation) {
+        self.auto_refresh.invalidate();
+        if matches!(navigation, Navigation::Refresh)
+            && self.current == listing.path
+            && self.recursive_search.active()
+            && !self.query.is_empty()
+            && self.pending_external.is_none()
+        {
+            self.skipped = listing.skipped;
+            self.recursive_search.refresh_base(
+                listing.entries,
+                (
+                    self.current.clone(),
+                    self.query.clone(),
+                    self.hidden_visible(),
+                ),
+            );
+            self.address = self.display_address(&self.current);
+            self.editing_address = false;
+            return;
+        }
         self.recursive_search.reset();
         if !crate::applications::menu::is_location(&listing.path) {
             self.applications = Default::default();
@@ -555,6 +588,7 @@ impl Explorer {
             || self.transfer_conflict.is_some()
             || self.delete_confirmation.is_some()
             || self.empty_trash_prompt.is_some()
+            || self.volume_format_prompt.is_some()
             || self.folder_picker.is_some()
             || self.open_with.is_some()
             || self.rename.is_some()
@@ -643,6 +677,7 @@ impl Explorer {
             self.navigate_up(ctx);
         }
         if refresh {
+            egui::Popup::close_all(ctx);
             self.refresh();
         }
         if hidden && !self.is_trash() && !self.is_applications() {
@@ -1342,22 +1377,11 @@ impl Explorer {
                 self.restore_selected(ui.ctx());
                 ui.close();
             }
-            if self
-                .menu_item(
-                    ui,
-                    Icon::Refresh,
-                    crate::i18n::tr("Atualizar"),
-                    "F5",
-                    !self.loading,
-                    false,
-                )
-                .clicked()
-            {
-                self.refresh();
-                ui.close();
-            }
+            self.refresh_menu(ui);
             return;
         }
+        self.refresh_menu(ui);
+        ui.separator();
         self.paste_menu(ui);
         if !self.current.as_os_str().is_empty() && !self.loading && !self.is_trash() {
             ui.separator();
@@ -1748,6 +1772,7 @@ impl Explorer {
         self.begin_drag_drop(ctx);
         self.handle_transfer_close(ctx);
         self.process_transfer_refresh();
+        self.periodic_refresh(ctx);
         self.update_search();
         self.enter_filtered_results(ctx);
     }
@@ -1844,6 +1869,7 @@ impl Explorer {
         self.drop_choice_dialog(ctx);
         self.deletion_dialog(ctx);
         self.empty_trash_dialog(ctx);
+        self.volume_format_dialog(ctx);
         self.folder_picker_dialog(ctx);
         self.open_with_dialog(ctx);
         self.rename_dialog(ctx);

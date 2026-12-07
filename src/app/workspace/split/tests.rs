@@ -2,6 +2,54 @@ use super::*;
 use crate::app::{tests::complete_navigation, workspace::tests::workspace};
 use egui::{Event, FullOutput, Modifiers, PointerButton, Pos2, RawInput, Rect};
 
+#[test]
+fn periodic_refresh_updates_both_visible_panes_and_f5_targets_only_the_active_one() {
+    let root = tempfile::tempdir().unwrap();
+    let left = root.path().join("left");
+    let right = root.path().join("right");
+    std::fs::create_dir(&left).unwrap();
+    std::fs::create_dir(&right).unwrap();
+    let ctx = egui::Context::default();
+    let mut app = workspace(&ctx, left.clone());
+    app.toggle_split(&ctx);
+    for tab in &mut app.tabs {
+        complete_navigation(tab);
+    }
+    app.tabs[1].navigate(right.clone(), Navigation::Visit);
+    complete_navigation(&mut app.tabs[1]);
+    render(&mut app, &ctx, vec![], Modifiers::NONE);
+    std::fs::write(left.join("left-new.txt"), "left").unwrap();
+    std::fs::write(right.join("right-new.txt"), "right").unwrap();
+    for tab in &mut app.tabs {
+        tab.auto_refresh.expire();
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    while app.tabs.iter().any(|tab| tab.entries.is_empty()) {
+        render(&mut app, &ctx, vec![], Modifiers::NONE);
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(app.tabs[0].entries[0].name, "left-new.txt");
+    assert_eq!(app.tabs[1].entries[0].name, "right-new.txt");
+    std::fs::write(left.join("f5.txt"), "left").unwrap();
+    std::fs::write(right.join("f5.txt"), "right").unwrap();
+    render(
+        &mut app,
+        &ctx,
+        vec![Event::Key {
+            key: Key::F5,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+        Modifiers::NONE,
+    );
+    complete_navigation(&mut app.tabs[app.active]);
+    assert_eq!(app.tabs[app.active].entries.len(), 2);
+    assert_eq!(app.tabs[1 - app.active].entries.len(), 1);
+}
+
 fn render(
     app: &mut Workspace,
     ctx: &egui::Context,

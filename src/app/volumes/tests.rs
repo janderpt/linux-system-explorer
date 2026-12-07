@@ -20,6 +20,7 @@ fn frame(app: &mut Explorer, ctx: &egui::Context, events: Vec<egui::Event>) -> e
             app.sidebar(ctx);
             app.contents(ctx, &visible);
             app.settings_dialog(ctx);
+            app.volume_format_dialog(ctx);
         },
     )
 }
@@ -188,7 +189,7 @@ fn shared_volume_removal_moves_both_panes_out_of_the_removed_mount() {
 }
 
 #[test]
-fn unmounted_volumes_offer_mount_and_open_and_share_operation_lock() {
+fn unmounted_volumes_offer_mount_and_format_with_cancel_and_share_operation_lock() {
     let root = tempfile::tempdir().unwrap();
     let ctx = egui::Context::default();
     let mut app = Explorer::with_context(&ctx, root.path().into());
@@ -210,10 +211,128 @@ fn unmounted_volumes_offer_mount_and_open_and_share_operation_lock() {
         egui::PointerButton::Secondary,
     );
     assert!(text_center(&out, "Montar e abrir").is_some());
+    assert!(text_center(&out, "Montar").is_some());
     assert!(text_center(&out, "Desmontar").is_none());
+    let out = click(
+        &mut app,
+        &ctx,
+        text_center(&out, "Formatar…").unwrap(),
+        egui::PointerButton::Primary,
+    );
+    assert!(text_center(&out, "Formatar volume?").is_some());
+    assert!(text_center(&out, "Escolha o sistema de arquivos").is_some());
+    assert!(text_center(&out, "Novo rótulo (opcional)").is_some());
+    assert_eq!(
+        app.volume_format_prompt.as_ref().unwrap().mode,
+        FormatMode::Quick
+    );
+    click(
+        &mut app,
+        &ctx,
+        text_center(&out, "Completa").unwrap(),
+        egui::PointerButton::Primary,
+    );
+    assert_eq!(
+        app.volume_format_prompt.as_ref().unwrap().mode,
+        FormatMode::Full
+    );
+    let prompt = app.volume_format_prompt.as_mut().unwrap();
+    prompt.filesystem = Some(FormatFilesystem::Ext4);
+    prompt.label = "MEU USB".into();
+    let out = frame(&mut app, &ctx, vec![]);
+    click(
+        &mut app,
+        &ctx,
+        text_center(&out, "Formatar").unwrap(),
+        egui::PointerButton::Primary,
+    );
+    assert!(app.volume_format_prompt.as_ref().unwrap().confirming);
+    assert!(app.volume_operation.is_none());
+    let out = frame(&mut app, &ctx, vec![]);
+    assert!(text_center(&out, "Confirma apagar todos os dados deste volume?").is_some());
+    assert!(text_center(&out, "Formatação completa · ext4").is_some());
+    assert!(text_center(&out, "Novo rótulo: MEU USB").is_some());
+    assert!(text_center(&out, "Apagar e formatar").is_some());
+    click(
+        &mut app,
+        &ctx,
+        text_center(&out, "Cancelar").unwrap(),
+        egui::PointerButton::Primary,
+    );
+    assert!(app.volume_format_prompt.is_none());
+    assert!(app.volume_operation.is_none());
     app.volume_sidebar.lock().unwrap().busy = true;
     app.start_volume(&v, Action::Open, &ctx, |_, _| {
         panic!("another pane's operation must block a new request")
     });
     assert!(app.volume_operation.is_none());
+}
+
+#[test]
+fn formatting_shows_the_volume_phase_and_reported_percentage_in_the_sidebar() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let mut app = Explorer::with_context(&ctx, root.path().into());
+    complete_navigation(&mut app);
+    let mut v = volume("/media/test".into());
+    v.name = "USB de teste".into();
+    v.format_job = Some(FormatJob {
+        id: "/org/freedesktop/UDisks2/jobs/1".into(),
+        volume_id: v.id.clone(),
+        started: 100,
+        cancelable: true,
+        progress: FormatProgress::Erasing {
+            fraction: Some(0.25),
+            remaining: Some(Duration::from_secs(120)),
+        },
+    });
+    app.volume_sidebar.lock().unwrap().volumes = vec![v];
+    frame(&mut app, &ctx, vec![]);
+    let out = frame(&mut app, &ctx, vec![]);
+    assert!(text_center(&out, "Formatando: USB de teste").is_some());
+    assert!(text_center(&out, "Sobrescrevendo o volume com zeros…").is_some());
+    assert!(text_center(&out, "25%").is_some());
+    assert!(text_center(&out, "×").is_some());
+    assert!(text_center(&out, "Sobrescrita restante: cerca de 2 min").is_some());
+}
+
+#[test]
+fn closing_waits_for_a_fresh_inventory_and_for_active_formatting_to_finish() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let mut app = Explorer::with_context(&ctx, root.path().into());
+    complete_navigation(&mut app);
+    app.begin_format_close();
+
+    let mut v = volume("/media/test".into());
+    v.format_job = Some(FormatJob {
+        id: "/org/freedesktop/UDisks2/jobs/1".into(),
+        volume_id: v.id.clone(),
+        started: 100,
+        cancelable: true,
+        progress: FormatProgress::Erasing {
+            fraction: Some(0.5),
+            remaining: None,
+        },
+    });
+    let (sender, receiver) = mpsc::channel();
+    {
+        let mut cache = app.volume_sidebar.lock().unwrap();
+        cache.pending = Some((cache.revision, receiver));
+        cache
+            .cancelling
+            .insert(("/org/freedesktop/UDisks2/jobs/1".into(), 100));
+    }
+    assert!(!app.format_close_ready(&ctx));
+    sender.send(Ok(vec![v.clone()])).unwrap();
+    assert!(!app.format_close_ready(&ctx));
+
+    v.format_job = None;
+    let (sender, receiver) = mpsc::channel();
+    {
+        let mut cache = app.volume_sidebar.lock().unwrap();
+        cache.pending = Some((cache.revision, receiver));
+    }
+    sender.send(Ok(vec![v])).unwrap();
+    assert!(app.format_close_ready(&ctx));
 }

@@ -84,6 +84,8 @@ def sandbox_tests(binary, fixtures, converters=False):
         'transfers::tests::', 'terminal::tests::', 'app::toast::tests::',
         'dbus_compat_tests::sequential_auth_rejects_invalid_peers_and_honors_fd_refusal',
         'app::tests::select_all::',
+        'app::periodic_refresh::tests::',
+        'app::workspace::split::tests::periodic_refresh_updates_both_visible_panes_and_f5_targets_only_the_active_one',
         'app::drag_drop::tests::dragging_from_an_unselected_item_paints_the_pointer_path_in_every_view',
         'app::drag_drop::tests::escape_cancels_mouse_selection_and_restores_the_previous_selection',
         'app::drag_drop::tests::mouse_selection_scrolls_to_reach_more_rows_and_stops_on_release',

@@ -9,7 +9,7 @@ use std::{
 };
 use uzers::{Groups, Users, UsersCache};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub path: PathBuf,
     pub name: String,

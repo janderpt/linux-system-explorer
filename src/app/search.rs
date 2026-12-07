@@ -11,6 +11,7 @@ pub(super) struct Search {
     seen: BTreeSet<PathBuf>,
     pub progress: Progress,
     done: bool,
+    replacement: Option<Vec<Entry>>,
 }
 impl Search {
     pub fn new(ctx: &egui::Context) -> Self {
@@ -24,6 +25,7 @@ impl Search {
             seen: Default::default(),
             progress: Default::default(),
             done: true,
+            replacement: None,
         }
     }
     pub fn active(&self) -> bool {
@@ -35,6 +37,7 @@ impl Search {
     pub fn cancel(&mut self) {
         self.job = None;
         self.key = None;
+        self.replacement = None;
     }
     pub fn reset(&mut self) {
         self.cancel();
@@ -42,6 +45,16 @@ impl Search {
         self.seen.clear();
         self.progress = Default::default();
         self.done = true;
+    }
+
+    pub(super) fn refresh_base(&mut self, entries: Vec<Entry>, key: (PathBuf, String, bool)) {
+        self.job = None;
+        self.key = Some(key);
+        self.base = Some(entries);
+        self.replacement = Some(Vec::new());
+        self.seen.clear();
+        self.done = false;
+        self.due = Instant::now();
     }
 }
 impl Explorer {
@@ -148,6 +161,10 @@ impl Explorer {
             self.recursive_search.done = false;
             self.recursive_search.due = Instant::now() + Duration::from_millis(250);
         }
+        if self.recursive_search.replacement.is_some() && !self.automatic_refresh_allowed(&ctx) {
+            ctx.request_repaint_after(Duration::from_millis(250));
+            return;
+        }
         if self.recursive_search.running() && self.recursive_search.job.is_none() {
             if Instant::now() < self.recursive_search.due {
                 ctx.request_repaint_after(
@@ -178,11 +195,16 @@ impl Explorer {
             };
             match update {
                 Update::Batch(entries) => {
+                    let target = self
+                        .recursive_search
+                        .replacement
+                        .as_mut()
+                        .unwrap_or(&mut self.entries);
                     for entry in entries {
-                        if self.entries.len() < MAX_RESULTS
+                        if target.len() < MAX_RESULTS
                             && self.recursive_search.seen.insert(entry.path.clone())
                         {
-                            self.entries.push(entry);
+                            target.push(entry);
                         }
                     }
                 }
@@ -190,20 +212,35 @@ impl Explorer {
                 Update::Finished(result) => {
                     self.recursive_search.job = None;
                     self.recursive_search.done = true;
+                    let replacement = self.recursive_search.replacement.take();
+                    let automatic = replacement.is_some();
                     match result {
                         Ok(progress) => {
-                            if progress.limited {
+                            if let Some(entries) = replacement {
+                                self.entries = entries;
+                                let paths = self.entries.iter().map(|e| e.path.clone()).collect();
+                                self.retain_selection(&paths);
+                                self.automatic_refresh_succeeded();
+                            }
+                            if progress.limited && !automatic {
                                 self.post_typed_notice(toast::NoticeKind::Warning,crate::i18n::tr("Pesquisa parcial: limite de resultados ou de percurso atingido. Refine a pesquisa.").into());
                             }
-                            if progress.skipped > 0 {
+                            if progress.skipped > 0 && !automatic {
                                 self.post_typed_notice(toast::NoticeKind::Warning,crate::i18n::message("Pesquisa parcial: {} itens ou pastas não puderam ser lidos.",&[progress.skipped.to_string()]));
                             }
                             self.recursive_search.progress = progress;
                         }
-                        Err(error) => self.report_error(crate::i18n::message(
-                            "Não foi possível concluir a pesquisa: {}",
-                            &[error.to_string()],
-                        )),
+                        Err(error) => {
+                            let message = crate::i18n::message(
+                                "Não foi possível concluir a pesquisa: {}",
+                                &[error.to_string()],
+                            );
+                            if automatic {
+                                self.automatic_refresh_error(message);
+                            } else {
+                                self.report_error(message);
+                            }
+                        }
                     }
                 }
             }

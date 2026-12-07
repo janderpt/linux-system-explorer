@@ -22,7 +22,7 @@ pub fn is_location(path: &Path) -> bool {
     path == Path::new("trash:")
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
     pub original_path: PathBuf,
     pub deleted: Option<SystemTime>,

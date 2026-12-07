@@ -130,6 +130,7 @@ impl Workspace {
         {
             tab.apply_global_preferences(&preferences, ctx);
         }
+        self.tabs[other].periodic_refresh(ctx);
         let left_visible = self.tabs[left].visible_for_display();
         let right_visible = self.tabs[right].visible_for_display();
         self.tabs[active].status_bar(

@@ -16,6 +16,7 @@ pub(super) fn workspace(ctx: &egui::Context, path: PathBuf) -> Workspace {
         settings_path: None,
         window: None,
         closing: false,
+        close_ready: false,
         session: crate::session::Store::at(None),
         closed_tabs: Default::default(),
         split: None,

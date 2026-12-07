@@ -11,6 +11,7 @@ pub struct Workspace {
     settings_path: Option<PathBuf>,
     window: Option<crate::file_manager::window::Window>,
     closing: bool,
+    close_ready: bool,
     session: crate::session::Store,
     closed_tabs: std::collections::VecDeque<closed_tabs::ClosedTab>,
     split: Option<split::SplitView>,
@@ -48,6 +49,7 @@ impl Workspace {
             settings_path,
             window,
             closing: false,
+            close_ready: false,
             session: startup.store,
             closed_tabs: Default::default(),
             split: None,
@@ -295,8 +297,12 @@ impl Workspace {
         for request in requests {
             self.external(request, ctx);
         }
-        if ctx.input(|i| i.viewport().close_requested()) && self.tabs.iter().any(Explorer::busy) {
+        if !self.close_ready
+            && ctx.input(|i| i.viewport().close_requested())
+            && (!crate::sandbox::active() || self.tabs.iter().any(Explorer::busy))
+        {
             self.closing = true;
+            self.tabs[self.active].begin_format_close();
             for tab in &mut self.tabs {
                 tab.cancel_transfer();
                 tab.cancel_deletion();
@@ -333,11 +339,13 @@ impl Workspace {
             self.add_tab(path, ctx);
             ctx.request_repaint();
         }
-        if self.closing {
-            ctx.send_viewport_cmd(if self.tabs.iter().any(Explorer::busy) {
-                egui::ViewportCommand::CancelClose
-            } else {
+        if self.closing && !self.close_ready {
+            let format_ready = self.tabs[self.active].format_close_ready(ctx);
+            self.close_ready = format_ready && !self.tabs.iter().any(Explorer::busy);
+            ctx.send_viewport_cmd(if self.close_ready {
                 egui::ViewportCommand::Close
+            } else {
+                egui::ViewportCommand::CancelClose
             });
             ctx.request_repaint_after(std::time::Duration::from_millis(30));
         }
@@ -362,7 +370,7 @@ impl Explorer {
             }
         })
     }
-    fn busy(&self) -> bool {
+    pub(super) fn busy(&self) -> bool {
         self.active_transfer.is_some()
             || self.active_deletion.is_some()
             || self.active_restore.is_some()

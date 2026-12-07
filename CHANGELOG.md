@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add standalone Mount and a confirmed Format action to volume context menus. Format eligible unmounted removable volumes as ext4, exFAT, or FAT (VFAT), with an optional volume label and a choice of quick formatting or a full zero-fill. Review the device and options in a final erase confirmation. Show the formatting stage and UDisks2 progress in the sidebar, including an estimated time remaining for the overwrite stage when available. Track formatting again after reopening, offer cancellation when supported, request cancellation and wait when the window closes, and list removable partitions without a filesystem.
+
+- Refresh visible folders every five seconds through the background reader, including both split panes and recursive-search results. Preserve selection, scroll position, filtering and layout; defer updates during gestures, dialogs and file operations, discard stale reads after navigation and back off repeated errors. Add Refresh (F5) to regular folders' background context menu and retain nested search selections during manual refresh.
+
 ## 0.1.0-alpha.6 — 2026-11-23
 
 - Add Ctrl+A for all displayed folder/search items in the active pane, retaining text/terminal shortcuts. Paint-select files by holding the left button from an unselected item, with path intersection, Ctrl addition, Escape cancellation, edge scrolling and pane isolation. Keep file drag and drop when starting on an already selected item.
