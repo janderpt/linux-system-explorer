@@ -90,6 +90,24 @@ impl Explorer {
                 ui.close();
             }
         }
+        if entries.len() == 1
+            && let Some(path) = entry.path.to_str()
+            && self
+                .menu_item(
+                    ui,
+                    Icon::ConvertImage,
+                    crate::i18n::tr("Usar como imagem de fundo…"),
+                    "",
+                    enabled,
+                    false,
+                )
+                .clicked()
+        {
+            let mut editor = settings::Editor::new(self.preferences());
+            editor.preview_background(path);
+            self.settings_editor = Some(editor);
+            ui.close();
+        }
         ui.separator();
     }
     pub(super) fn request_image_action(

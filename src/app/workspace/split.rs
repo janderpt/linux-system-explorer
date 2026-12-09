@@ -149,10 +149,24 @@ impl Workspace {
         }
         let mut ratio = self.split.as_ref().unwrap().ratio;
         let mut pane_rects = None;
+        let texture = self.tabs[active].background_texture(ctx);
+        let text_color = self.tabs[active].pane_text_color();
+        let fill = if texture.is_some() {
+            Color32::TRANSPARENT
+        } else {
+            ctx.style().visuals.panel_fill
+        };
         egui::CentralPanel::default()
-            .frame(egui::Frame::central_panel(&ctx.style()).inner_margin(0))
+            .frame(
+                egui::Frame::central_panel(&ctx.style())
+                    .inner_margin(0)
+                    .fill(fill),
+            )
             .show(ctx, |ui| {
                 let rect = ui.available_rect_before_wrap();
+                if let Some(texture) = texture {
+                    background_image::paint(ui, rect, &texture, self.tabs[active].image_opacity());
+                }
                 let width = (rect.width() - 8.0).max(1.0);
                 let minimum = (320.0 / width).min(0.45);
                 ratio = ratio.clamp(minimum, 1.0 - minimum);
@@ -200,6 +214,7 @@ impl Workspace {
                             .layout(Layout::top_down(Align::Min)),
                         |ui| {
                             ui.set_clip_rect(pane.intersect(ui.clip_rect()));
+                            Explorer::style_pane_text(ui, text_color);
                             self.tabs[index].sidebar_inside(ui);
                             egui::CentralPanel::default()
                                 .frame(egui::Frame::NONE.inner_margin(egui::Margin {

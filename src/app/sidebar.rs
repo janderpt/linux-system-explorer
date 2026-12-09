@@ -165,11 +165,28 @@ impl Explorer {
     }
 
     pub(super) fn sidebar(&mut self, ctx: &egui::Context) {
+        let texture = self.background_texture(ctx);
+        let mut frame = egui::Frame::side_top_panel(&ctx.style());
+        if texture.is_some() {
+            frame = frame.fill(Color32::TRANSPARENT);
+        }
         egui::SidePanel::left("places")
             .default_width(205.0)
             .min_width(170.0)
             .max_width(280.0)
-            .show(ctx, |ui| self.sidebar_body(ui));
+            .frame(frame)
+            .show(ctx, |ui| {
+                if let Some(texture) = texture {
+                    background_image::paint(
+                        ui,
+                        ui.max_rect().expand2(frame.inner_margin.sum() * 0.5),
+                        &texture,
+                        self.image_opacity(),
+                    );
+                }
+                Self::style_pane_text(ui, self.pane_text_color());
+                self.sidebar_body(ui);
+            });
     }
 
     pub(super) fn sidebar_inside(&mut self, ui: &mut egui::Ui) {

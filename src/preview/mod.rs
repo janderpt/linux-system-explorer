@@ -212,6 +212,22 @@ fn pixels(data: &[u8]) -> io::Result<Pixels> {
         rgba: image.into_raw(),
     })
 }
+pub(crate) fn load_image(path: &Path, cancel: &AtomicBool) -> io::Result<Pixels> {
+    let data = read_limited(path, IMAGE_BYTES, cancel)?;
+    if data.len() as u64 > IMAGE_BYTES {
+        return Err(io::Error::other(crate::i18n::tr(
+            "A imagem excede o limite de tamanho da pré-visualização.",
+        )));
+    }
+    let image = if Kind::for_path(path) == Kind::Svg {
+        svg(&data)?
+    } else {
+        pixels(&data)?
+    };
+    check(cancel)?;
+    Ok(image)
+}
+
 fn load(path: &Path, page: u32, cancel: &AtomicBool) -> io::Result<Content> {
     regular(path)?;
     check(cancel)?;
@@ -219,21 +235,7 @@ fn load(path: &Path, page: u32, cancel: &AtomicBool) -> io::Result<Content> {
         Kind::Pdf => pdf(path, page, cancel),
         Kind::Archive => archive::load(path, cancel),
         Kind::Office(_) => converted_content(office::convert(path, cancel)?, page, cancel),
-        Kind::Image | Kind::Svg => {
-            let data = read_limited(path, IMAGE_BYTES, cancel)?;
-            if data.len() as u64 > IMAGE_BYTES {
-                return Err(io::Error::other(crate::i18n::tr(
-                    "A imagem excede o limite de tamanho da pré-visualização.",
-                )));
-            }
-            let image = if Kind::for_path(path) == Kind::Svg {
-                svg(&data)?
-            } else {
-                pixels(&data)?
-            };
-            check(cancel)?;
-            Ok(Content::Image(image))
-        }
+        Kind::Image | Kind::Svg => load_image(path, cancel).map(Content::Image),
         Kind::Text | Kind::Html | Kind::Markdown | Kind::Unknown => {
             let data = read_limited(path, TEXT_BYTES, cancel)?;
             if data.contains(&0)

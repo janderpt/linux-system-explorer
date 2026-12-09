@@ -208,6 +208,7 @@ impl ToastOptions {
     }
 }
 
+pub(crate) const DEFAULT_IMAGE_OPACITY: u8 = 20;
 pub(crate) const BACKGROUND_OPACITY: std::ops::RangeInclusive<u8> = 60..=100;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -222,6 +223,9 @@ pub struct Preferences {
     pub sidebar: sidebar::Preferences,
     pub dark: bool,
     pub background_opacity: u8,
+    pub background_image: Option<String>,
+    pub background_image_opacity: u8,
+    pub surface_text_color: Option<[u8; 3]>,
     pub show_hidden: bool,
     pub confirm_trash: bool,
     pub restore_tabs: bool,
@@ -245,6 +249,9 @@ impl Default for Preferences {
             sidebar: sidebar::Preferences::default(),
             dark: false,
             background_opacity: 100,
+            background_image: None,
+            background_image_opacity: DEFAULT_IMAGE_OPACITY,
+            surface_text_color: None,
             show_hidden: false,
             confirm_trash: true,
             restore_tabs: true,
@@ -275,6 +282,7 @@ impl Preferences {
         self.background_opacity = self
             .background_opacity
             .clamp(*BACKGROUND_OPACITY.start(), *BACKGROUND_OPACITY.end());
+        self.background_image_opacity = self.background_image_opacity.min(100);
         self.sidebar.normalize();
         self.toast.normalize();
     }
@@ -372,6 +380,7 @@ enum Tab {
 pub struct Editor {
     pub draft: Preferences,
     pub error: Option<String>,
+    background_path: String,
     tab: Tab,
     target: Icon,
     search: String,
@@ -386,6 +395,7 @@ pub enum Action {
     None,
     Close,
     ResetFolder,
+    BrowseBackgroundImage,
     Apply(Box<Preferences>, bool),
     TestToast(ToastKind, ToastTiming),
 }
@@ -393,6 +403,7 @@ pub enum Action {
 impl Editor {
     pub fn new(draft: Preferences) -> Self {
         Self {
+            background_path: draft.background_image.clone().unwrap_or_default(),
             draft,
             error: None,
             tab: Tab::General,
@@ -407,6 +418,12 @@ impl Editor {
                 .collect(),
             network_mounts: sidebar::network_mounts(),
         }
+    }
+
+    pub(crate) fn preview_background(&mut self, path: &str) {
+        self.tab = Tab::Appearance;
+        self.background_path = path.to_owned();
+        self.draft.background_image = Some(path.to_owned());
     }
 
     pub fn show(&mut self, ctx: &egui::Context) -> Action {
@@ -439,7 +456,7 @@ impl Editor {
                             }
                             self.columns(ui);
                         },
-                        Tab::Appearance => self.appearance(ui),
+                        Tab::Appearance => action = self.appearance(ui),
                         Tab::General => action = self.general(ui),
                         Tab::Sidebar => self.sidebar(ui),
                     }
@@ -451,6 +468,7 @@ impl Editor {
             ui.horizontal(|ui| {
                 if ui.button(crate::i18n::tr("Restaurar padrão")).clicked() {
                     self.draft = Preferences::default();
+                    self.background_path.clear();
                     self.error = None;
                 }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -508,12 +526,64 @@ impl Editor {
             });
     }
 
-    fn appearance(&mut self, ui: &mut egui::Ui) {
-        ui.add(
-            egui::Slider::new(&mut self.draft.background_opacity, BACKGROUND_OPACITY)
-                .text(crate::i18n::tr("Opacidade do fundo"))
-                .suffix("%"),
-        );
+    fn appearance(&mut self, ui: &mut egui::Ui) -> Action {
+        let mut action = Action::None;
+        ui.horizontal_wrapped(|ui| {
+            ui.add(
+                egui::Slider::new(&mut self.draft.background_opacity, BACKGROUND_OPACITY)
+                    .text(crate::i18n::tr("Opacidade do fundo"))
+                    .suffix("%"),
+            );
+            let label = ui.label(crate::i18n::tr("Cor da fonte"));
+            let mut color = self.draft.surface_text_color.unwrap_or_else(|| {
+                let [r, g, b, _] = ui.visuals().text_color().to_srgba_unmultiplied();
+                [r, g, b]
+            });
+            if ui
+                .color_edit_button_srgb(&mut color)
+                .labelled_by(label.id)
+                .changed()
+            {
+                self.draft.surface_text_color = Some(color);
+            }
+            if self.draft.surface_text_color.is_some()
+                && ui.button(crate::i18n::tr("Usar cor do tema")).clicked()
+            {
+                self.draft.surface_text_color = None;
+            }
+        });
+        let label = ui.label(crate::i18n::tr("Imagem de fundo"));
+        ui.horizontal_wrapped(|ui| {
+            let field = ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.background_path)
+                        .hint_text(crate::i18n::tr("Caminho absoluto da imagem"))
+                        .desired_width(280.0),
+                )
+                .labelled_by(label.id);
+            if ui.button(crate::i18n::tr("Procurar imagem…")).clicked() {
+                action = Action::BrowseBackgroundImage;
+            }
+            let preview = ui.button(crate::i18n::tr("Prévia do fundo")).clicked();
+            if field.lost_focus() || preview {
+                let path = self.background_path.trim();
+                self.draft.background_image = (!path.is_empty()).then(|| path.to_owned());
+            }
+            if ui
+                .button(crate::i18n::tr("Remover imagem de fundo"))
+                .clicked()
+            {
+                self.background_path.clear();
+                self.draft.background_image = None;
+            }
+        });
+        if self.draft.background_image.is_some() {
+            ui.add(
+                egui::Slider::new(&mut self.draft.background_image_opacity, 0..=100)
+                    .text(crate::i18n::tr("Opacidade da imagem"))
+                    .suffix("%"),
+            );
+        }
         ui.separator();
         ui.horizontal(|ui| {
             ui.label(crate::i18n::tr("Cores dos ícones:"));
@@ -634,6 +704,7 @@ impl Editor {
                     }
                 }
             });
+        action
     }
 
     fn general(&mut self, ui: &mut egui::Ui) -> Action {

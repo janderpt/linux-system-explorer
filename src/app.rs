@@ -16,6 +16,7 @@ use std::{
 
 mod about;
 mod applications;
+mod background_image;
 mod breadcrumbs;
 mod deletions;
 mod drag_drop;
@@ -161,6 +162,9 @@ pub struct Explorer {
     properties_usage: Option<crate::disk_usage::Job>,
     dark: bool,
     background_opacity: u8,
+    background_image: Option<String>,
+    background_image_opacity: u8,
+    surface_text_color: Option<[u8; 3]>,
     split_view: bool,
     requested_split: bool,
     cut_transfer_running: bool,
@@ -336,6 +340,9 @@ impl Explorer {
             properties_usage: None,
             dark: false,
             background_opacity: 100,
+            background_image: None,
+            background_image_opacity: settings::DEFAULT_IMAGE_OPACITY,
+            surface_text_color: None,
             split_view: false,
             requested_split: false,
             cut_transfer_running: false,
@@ -871,16 +878,21 @@ impl Explorer {
                 } else {
                     None
                 };
+                let (field_color, hint_color) = self.pane_text_edit_colors(ui);
                 let response = ui.add_sized(
                     [search_width, 32.0],
                     egui::TextEdit::singleline(&mut self.query)
+                        .text_color(field_color)
                         .id(id)
                         .vertical_align(Align::Center)
-                        .hint_text(crate::i18n::tr(if applications {
-                            "Pesquisar aplicativos · Ctrl+F"
-                        } else {
-                            "Pesquisar nesta pasta · Ctrl+F"
-                        })),
+                        .hint_text(
+                            RichText::new(crate::i18n::tr(if applications {
+                                "Pesquisar aplicativos · Ctrl+F"
+                            } else {
+                                "Pesquisar nesta pasta · Ctrl+F"
+                            }))
+                            .color(hint_color),
+                        ),
                 );
                 if response.changed() {
                     ui.ctx().request_repaint();
@@ -949,11 +961,16 @@ impl Explorer {
                             let field_width =
                                 (ui.available_width() - button_width - ui.spacing().item_spacing.x)
                                     .max(1.0);
+                            let (field_color, hint_color) = self.pane_text_edit_colors(ui);
                             let response = ui.add_sized(
                                 [field_width, (self.appearance.size + 10.0).max(32.0)],
                                 egui::TextEdit::singleline(&mut self.address)
+                                    .text_color(field_color)
                                     .vertical_align(Align::Center)
-                                    .hint_text(crate::i18n::tr("Caminho da pasta")),
+                                    .hint_text(
+                                        RichText::new(crate::i18n::tr("Caminho da pasta"))
+                                            .color(hint_color),
+                                    ),
                             );
                             if self.focus_address {
                                 response.request_focus();
@@ -1028,6 +1045,9 @@ impl Explorer {
             sidebar: self.sidebar_options.clone(),
             dark: self.dark,
             background_opacity: self.background_opacity,
+            background_image: self.background_image.clone(),
+            background_image_opacity: self.background_image_opacity,
+            surface_text_color: self.surface_text_color,
             show_hidden: self.show_hidden,
             confirm_trash: self.confirm_trash,
             restore_tabs: self.restore_tabs,
@@ -1065,6 +1085,10 @@ impl Explorer {
         self.sidebar_options = preferences.sidebar.clone();
         self.dark = preferences.dark;
         self.background_opacity = preferences.background_opacity;
+        self.background_image_opacity = preferences.background_image_opacity;
+        self.surface_text_color = preferences.surface_text_color;
+        self.background_image
+            .clone_from(&preferences.background_image);
         self.show_hidden = preferences.show_hidden;
         self.confirm_trash = preferences.confirm_trash;
         self.restore_tabs = preferences.restore_tabs;
@@ -1108,6 +1132,37 @@ impl Explorer {
             ctx.style_mut(|style| style.visuals.panel_fill = fill);
             ctx.request_repaint();
         }
+    }
+
+    fn pane_text_color(&self) -> Option<Color32> {
+        self.settings_editor
+            .as_ref()
+            .map_or(self.surface_text_color, |editor| {
+                editor.draft.surface_text_color
+            })
+            .map(|[r, g, b]| Color32::from_rgb(r, g, b))
+    }
+
+    fn style_pane_text(ui: &mut egui::Ui, color: Option<Color32>) {
+        if let Some(color) = color {
+            let visuals = &mut ui.style_mut().visuals;
+            visuals.override_text_color = Some(color);
+            visuals.weak_text_color = Some(color);
+        }
+    }
+
+    fn pane_text_edit_colors(&self, ui: &egui::Ui) -> (Color32, Color32) {
+        let theme;
+        let visuals = if ui.visuals().override_text_color.is_some() {
+            theme = self.theme();
+            &theme
+        } else {
+            ui.visuals()
+        };
+        (
+            visuals.widgets.inactive.text_color(),
+            visuals.weak_text_color(),
+        )
     }
 
     fn current_layout(&self) -> FolderLayout {
@@ -1166,6 +1221,13 @@ impl Explorer {
     }
 
     fn settings_dialog(&mut self, ctx: &egui::Context) {
+        if self
+            .folder_picker
+            .as_ref()
+            .is_some_and(|picker| picker.choose_image)
+        {
+            return;
+        }
         let Some(mut editor) = self.settings_editor.take() else {
             return;
         };
@@ -1175,6 +1237,9 @@ impl Explorer {
                 return;
             }
             settings::Action::None => (),
+            settings::Action::BrowseBackgroundImage => {
+                self.open_background_picker(editor.draft.background_image.as_deref(), ctx);
+            }
             settings::Action::TestToast(kind, timing) => {
                 self.post_preview_notice(kind, timing, &editor.draft.appearance)
             }
@@ -1193,6 +1258,24 @@ impl Explorer {
             },
             settings::Action::Apply(mut preferences, close) => {
                 preferences.normalize();
+                if let Some(path) = preferences.background_image.as_deref()
+                    && preferences.background_image != self.background_image
+                {
+                    let notice = match background_image::image(ctx, path, self.dark) {
+                        background_image::ImageState::Loading => {
+                            Some("Carregando imagem de fundo…")
+                        }
+                        background_image::ImageState::Failed => {
+                            Some("Não foi possível carregar a imagem de fundo.")
+                        }
+                        background_image::ImageState::Ready(_) => None,
+                    };
+                    if let Some(notice) = notice {
+                        editor.error = Some(crate::i18n::tr(notice).into());
+                        self.settings_editor = Some(editor);
+                        return;
+                    }
+                }
                 let stored = self.stored_preferences(&preferences);
                 if let Some(path) = &self.settings_path
                     && let Err(error) = stored.save(path)
@@ -1211,6 +1294,20 @@ impl Explorer {
                     return;
                 }
             }
+        }
+        if let Some(path) = editor.draft.background_image.as_deref()
+            && matches!(
+                background_image::image(ctx, path, self.dark),
+                background_image::ImageState::Failed
+            )
+        {
+            editor.error =
+                Some(crate::i18n::tr("Não foi possível carregar a imagem de fundo.").into());
+        } else if editor.error.as_deref().is_some_and(|error| {
+            error == crate::i18n::tr("Não foi possível carregar a imagem de fundo.")
+                || error == crate::i18n::tr("Carregando imagem de fundo…")
+        }) {
+            editor.error = None;
         }
         self.preview_background_opacity(ctx, editor.draft.background_opacity);
         self.settings_editor = Some(editor);
@@ -1284,18 +1381,28 @@ impl Explorer {
     }
 
     fn contents(&mut self, ctx: &egui::Context, visible: &[usize]) {
-        egui::CentralPanel::default()
-            .frame(
-                egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin {
-                    left: 8,
-                    right: 8,
-                    top: 0,
-                    bottom: 0,
-                }),
-            )
-            .show(ctx, |ui| {
-                self.contents_ui(ui, visible);
-            });
+        let texture = self.background_texture(ctx);
+        let mut frame = egui::Frame::central_panel(&ctx.style()).inner_margin(egui::Margin {
+            left: 8,
+            right: 8,
+            top: 0,
+            bottom: 0,
+        });
+        if texture.is_some() {
+            frame = frame.fill(Color32::TRANSPARENT);
+        }
+        egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+            if let Some(texture) = texture {
+                background_image::paint(
+                    ui,
+                    ui.max_rect().expand2(Vec2::new(8.0, 0.0)),
+                    &texture,
+                    self.image_opacity(),
+                );
+            }
+            Self::style_pane_text(ui, self.pane_text_color());
+            self.contents_ui(ui, visible);
+        });
     }
 
     fn contents_ui(&mut self, ui: &mut egui::Ui, visible: &[usize]) {

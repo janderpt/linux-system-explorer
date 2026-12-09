@@ -230,6 +230,61 @@ fn background_opacity_previews_cancels_and_persists_for_another_window() {
 }
 
 #[test]
+fn pane_font_color_previews_and_saves_without_changing_modal_or_input_colors() {
+    let root = tempfile::tempdir().unwrap();
+    let settings_path = root.path().join("preferences.json");
+    let ctx = egui::Context::default();
+    let mut app = explorer(&ctx);
+    app.settings_path = Some(settings_path.clone());
+    app.settings_editor = Some(settings::Editor::new(app.preferences()));
+    app.settings_editor
+        .as_mut()
+        .unwrap()
+        .draft
+        .surface_text_color = Some([255, 255, 255]);
+    let draw = |app: &mut Explorer, ui: &mut egui::Ui| {
+        let color = app.pane_text_color();
+        ui.scope(|ui| {
+            Explorer::style_pane_text(ui, color);
+            if let Some(color) = color {
+                assert_eq!(ui.visuals().text_color(), color);
+                assert_eq!(ui.visuals().weak_text_color(), color);
+                assert_ne!(app.pane_text_edit_colors(ui).0, color);
+                assert_ne!(app.pane_text_edit_colors(ui).1, color);
+            }
+        });
+        assert!(ui.visuals().override_text_color.is_none());
+        app.settings_dialog(ui.ctx());
+        ui.min_rect()
+    };
+    frame(&mut app, &ctx, 1180.0, vec![], draw);
+    let (out, _) = frame(&mut app, &ctx, 1180.0, vec![], draw);
+    assert_eq!(app.pane_text_color(), Some(Color32::WHITE));
+    assert!(app.preferences().surface_text_color.is_none());
+    click(
+        &mut app,
+        &ctx,
+        text_center(&out, "Salvar e fechar").unwrap(),
+        draw,
+    );
+    let saved = Preferences::load(&settings_path).unwrap();
+    let new_ctx = egui::Context::default();
+    let mut reopened = explorer(&new_ctx);
+    reopened.apply_preferences(saved, &new_ctx);
+    assert_eq!(reopened.pane_text_color(), Some(Color32::WHITE));
+    reopened.settings_editor = Some(settings::Editor::new(reopened.preferences()));
+    reopened
+        .settings_editor
+        .as_mut()
+        .unwrap()
+        .draft
+        .surface_text_color = None;
+    assert_eq!(reopened.pane_text_color(), None);
+    reopened.settings_editor = None;
+    assert_eq!(reopened.pane_text_color(), Some(Color32::WHITE));
+}
+
+#[test]
 fn fontawesome_picker_applies_a_different_icon_and_color_mode() {
     let ctx = egui::Context::default();
     let mut app = explorer(&ctx);

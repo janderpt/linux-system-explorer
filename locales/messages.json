@@ -3042,5 +3042,65 @@
   "Opacidade do fundo": {
     "en": "Background opacity",
     "pt": "Opacidade do fundo"
+  },
+  "Imagem de fundo": {
+    "en": "Background image",
+    "pt": "Imagem de fundo"
+  },
+  "Caminho absoluto da imagem": {
+    "en": "Absolute image path",
+    "pt": "Caminho absoluto da imagem"
+  },
+  "Prévia do fundo": {
+    "en": "Preview background",
+    "pt": "Prévia do fundo"
+  },
+  "Remover imagem de fundo": {
+    "en": "Remove background image",
+    "pt": "Remover imagem de fundo"
+  },
+  "Não foi possível carregar a imagem de fundo.": {
+    "en": "Could not load the background image.",
+    "pt": "Não foi possível carregar a imagem de fundo."
+  },
+  "Usar como imagem de fundo…": {
+    "en": "Use as background image…",
+    "pt": "Usar como imagem de fundo…"
+  },
+  "Carregando imagem de fundo…": {
+    "en": "Loading background image…",
+    "pt": "Carregando imagem de fundo…"
+  },
+  "Procurar imagem…": {
+    "en": "Browse for image…",
+    "pt": "Procurar imagem…"
+  },
+  "Selecionar imagem de fundo": {
+    "en": "Choose background image",
+    "pt": "Selecionar imagem de fundo"
+  },
+  "Usar esta imagem": {
+    "en": "Use this image",
+    "pt": "Usar esta imagem"
+  },
+  "Esta pasta não contém imagens ou subpastas visíveis.": {
+    "en": "This folder has no visible images or subfolders.",
+    "pt": "Esta pasta não contém imagens ou subpastas visíveis."
+  },
+  "Buscar pelo nome nesta pasta": {
+    "en": "Find by name in this folder",
+    "pt": "Buscar pelo nome nesta pasta"
+  },
+  "Opacidade da imagem": {
+    "en": "Image opacity",
+    "pt": "Opacidade da imagem"
+  },
+  "Cor da fonte": {
+    "en": "Font color",
+    "pt": "Cor da fonte"
+  },
+  "Usar cor do tema": {
+    "en": "Use theme color",
+    "pt": "Usar cor do tema"
   }
 }
