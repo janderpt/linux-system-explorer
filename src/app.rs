@@ -160,6 +160,7 @@ pub struct Explorer {
     properties: Option<Entry>,
     properties_usage: Option<crate::disk_usage::Job>,
     dark: bool,
+    background_opacity: u8,
     split_view: bool,
     requested_split: bool,
     cut_transfer_running: bool,
@@ -334,6 +335,7 @@ impl Explorer {
             properties: None,
             properties_usage: None,
             dark: false,
+            background_opacity: 100,
             split_view: false,
             requested_split: false,
             cut_transfer_running: false,
@@ -811,11 +813,7 @@ impl Explorer {
             .clicked()
         {
             self.dark = !self.dark;
-            ui.ctx().set_visuals(if self.dark {
-                egui::Visuals::dark()
-            } else {
-                egui::Visuals::light()
-            });
+            self.apply_theme(ui.ctx());
         }
         self.column_settings(ui);
         self.about_button(ui);
@@ -1029,6 +1027,7 @@ impl Explorer {
             appearance: self.appearance.clone(),
             sidebar: self.sidebar_options.clone(),
             dark: self.dark,
+            background_opacity: self.background_opacity,
             show_hidden: self.show_hidden,
             confirm_trash: self.confirm_trash,
             restore_tabs: self.restore_tabs,
@@ -1065,6 +1064,7 @@ impl Explorer {
         self.folder_styles = preferences.folder_styles.clone();
         self.sidebar_options = preferences.sidebar.clone();
         self.dark = preferences.dark;
+        self.background_opacity = preferences.background_opacity;
         self.show_hidden = preferences.show_hidden;
         self.confirm_trash = preferences.confirm_trash;
         self.restore_tabs = preferences.restore_tabs;
@@ -1079,11 +1079,35 @@ impl Explorer {
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(
             crate::i18n::tr("Explorador de Arquivos").into(),
         ));
-        ctx.set_visuals(if self.dark {
+        self.apply_theme(ctx);
+    }
+
+    fn theme(&self) -> egui::Visuals {
+        if self.dark {
             egui::Visuals::dark()
         } else {
             egui::Visuals::light()
-        });
+        }
+    }
+
+    fn panel_fill(color: Color32, opacity: u8) -> Color32 {
+        let [r, g, b, _] = color.to_srgba_unmultiplied();
+        let alpha = (u16::from(opacity) * 255).div_ceil(100) as u8;
+        Color32::from_rgba_unmultiplied(r, g, b, alpha)
+    }
+
+    fn apply_theme(&self, ctx: &egui::Context) {
+        let mut visuals = self.theme();
+        visuals.panel_fill = Self::panel_fill(visuals.panel_fill, self.background_opacity);
+        ctx.set_visuals(visuals);
+    }
+
+    fn preview_background_opacity(&self, ctx: &egui::Context, opacity: u8) {
+        let fill = Self::panel_fill(self.theme().panel_fill, opacity);
+        if ctx.style().visuals.panel_fill != fill {
+            ctx.style_mut(|style| style.visuals.panel_fill = fill);
+            ctx.request_repaint();
+        }
     }
 
     fn current_layout(&self) -> FolderLayout {
@@ -1146,7 +1170,10 @@ impl Explorer {
             return;
         };
         match editor.show(ctx) {
-            settings::Action::Close => return,
+            settings::Action::Close => {
+                self.preview_background_opacity(ctx, self.background_opacity);
+                return;
+            }
             settings::Action::None => (),
             settings::Action::TestToast(kind, timing) => {
                 self.post_preview_notice(kind, timing, &editor.draft.appearance)
@@ -1185,6 +1212,7 @@ impl Explorer {
                 }
             }
         }
+        self.preview_background_opacity(ctx, editor.draft.background_opacity);
         self.settings_editor = Some(editor);
     }
 

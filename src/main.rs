@@ -158,7 +158,8 @@ fn main() -> eframe::Result {
             .with_inner_size([1180.0, 760.0])
             .with_min_inner_size([780.0, 480.0])
             .with_icon(system_style::application_icon())
-            .with_app_id(desktop::APP_ID),
+            .with_app_id(desktop::APP_ID)
+            .with_transparent(true),
         ..Default::default()
     };
     eframe::run_native(

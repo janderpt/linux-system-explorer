@@ -124,6 +124,7 @@ impl Workspace {
         if tab.sidebar_options != preferences.sidebar
             || tab.appearance != preferences.appearance
             || tab.dark != preferences.dark
+            || tab.background_opacity != preferences.background_opacity
             || tab.show_hidden != preferences.show_hidden
             || tab.language != preferences.language
             || tab.toast_options != preferences.toast

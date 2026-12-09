@@ -3038,5 +3038,9 @@
   "Cancelar formatação": {
     "en": "Cancel formatting",
     "pt": "Cancelar formatação"
+  },
+  "Opacidade do fundo": {
+    "en": "Background opacity",
+    "pt": "Opacidade do fundo"
   }
 }

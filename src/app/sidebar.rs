@@ -178,6 +178,7 @@ impl Explorer {
             .default_width(170.0)
             .min_width(120.0)
             .max_width(maximum)
+            .frame(egui::Frame::side_top_panel(ui.style()).fill(Color32::TRANSPARENT))
             .show_inside(ui, |ui| self.sidebar_body(ui));
     }
 

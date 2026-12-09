@@ -162,6 +162,74 @@ fn settings_apply_column_changes_and_keep_unsaved_edits_separate() {
 }
 
 #[test]
+fn background_opacity_previews_cancels_and_persists_for_another_window() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("preferences.json");
+    let ctx = egui::Context::default();
+    let mut app = explorer(&ctx);
+    app.settings_path = Some(path.clone());
+    let draw = |app: &mut Explorer, ui: &mut egui::Ui| {
+        app.settings_dialog(ui.ctx());
+        ui.min_rect()
+    };
+    let original = ctx.style().visuals.panel_fill;
+
+    app.settings_editor = Some(settings::Editor::new(app.preferences()));
+    frame(&mut app, &ctx, 1180.0, vec![], draw);
+    let (out, _) = frame(&mut app, &ctx, 1180.0, vec![], draw);
+    let appearance = text_center(&out, "Aparência e ícones").unwrap();
+    let out = click(&mut app, &ctx, appearance, draw);
+    assert!(text_center(&out, "Opacidade do fundo").is_some());
+
+    app.settings_editor
+        .as_mut()
+        .unwrap()
+        .draft
+        .background_opacity = 75;
+    let (out, _) = frame(&mut app, &ctx, 1180.0, vec![], draw);
+    assert_eq!(ctx.style().visuals.panel_fill.a(), 192);
+    assert_eq!(
+        ctx.style().visuals.window_fill(),
+        egui::Visuals::light().window_fill()
+    );
+    assert!(ctx.style().visuals.text_color().is_opaque());
+    assert_eq!(app.preferences().background_opacity, 100);
+    click(&mut app, &ctx, text_center(&out, "Cancelar").unwrap(), draw);
+    assert_eq!(ctx.style().visuals.panel_fill, original);
+    assert!(!path.exists());
+
+    app.settings_editor = Some(settings::Editor::new(app.preferences()));
+    app.settings_editor
+        .as_mut()
+        .unwrap()
+        .draft
+        .background_opacity = 75;
+    frame(&mut app, &ctx, 1180.0, vec![], draw);
+    let (out, _) = frame(&mut app, &ctx, 1180.0, vec![], draw);
+    click(
+        &mut app,
+        &ctx,
+        text_center(&out, "Salvar e fechar").unwrap(),
+        draw,
+    );
+    assert_eq!(app.preferences().background_opacity, 75);
+
+    let next_ctx = egui::Context::default();
+    let mut reopened = explorer(&next_ctx);
+    let saved = Preferences::load(&path).unwrap();
+    assert_eq!(saved.background_opacity, 75);
+    reopened.apply_preferences(saved, &next_ctx);
+    assert_eq!(next_ctx.style().visuals.panel_fill.a(), 192);
+    reopened.dark = true;
+    reopened.apply_theme(&next_ctx);
+    assert_eq!(next_ctx.style().visuals.panel_fill.a(), 192);
+    assert_eq!(
+        next_ctx.style().visuals.window_fill(),
+        egui::Visuals::dark().window_fill()
+    );
+}
+
+#[test]
 fn fontawesome_picker_applies_a_different_icon_and_color_mode() {
     let ctx = egui::Context::default();
     let mut app = explorer(&ctx);

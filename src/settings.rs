@@ -208,6 +208,8 @@ impl ToastOptions {
     }
 }
 
+pub(crate) const BACKGROUND_OPACITY: std::ops::RangeInclusive<u8> = 60..=100;
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -219,6 +221,7 @@ pub struct Preferences {
     pub appearance: Appearance,
     pub sidebar: sidebar::Preferences,
     pub dark: bool,
+    pub background_opacity: u8,
     pub show_hidden: bool,
     pub confirm_trash: bool,
     pub restore_tabs: bool,
@@ -241,6 +244,7 @@ impl Default for Preferences {
             appearance: Appearance::default(),
             sidebar: sidebar::Preferences::default(),
             dark: false,
+            background_opacity: 100,
             show_hidden: false,
             confirm_trash: true,
             restore_tabs: true,
@@ -268,6 +272,9 @@ impl Preferences {
         }
         crate::folder_style::normalize(&mut self.folder_styles);
         self.appearance.normalize();
+        self.background_opacity = self
+            .background_opacity
+            .clamp(*BACKGROUND_OPACITY.start(), *BACKGROUND_OPACITY.end());
         self.sidebar.normalize();
         self.toast.normalize();
     }
@@ -502,6 +509,12 @@ impl Editor {
     }
 
     fn appearance(&mut self, ui: &mut egui::Ui) {
+        ui.add(
+            egui::Slider::new(&mut self.draft.background_opacity, BACKGROUND_OPACITY)
+                .text(crate::i18n::tr("Opacidade do fundo"))
+                .suffix("%"),
+        );
+        ui.separator();
         ui.horizontal(|ui| {
             ui.label(crate::i18n::tr("Cores dos ícones:"));
             ui.selectable_value(
